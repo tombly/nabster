@@ -48,6 +48,8 @@ This report lists all transactions for a specific category and month. The transa
 
 This report is a short plain-text summary of the current month's activity for a selected set of categories, showing the spending amount and percentage of the monthly budget used. It is intended to be delivered as an email on a schedule via the function app, but can also be generated locally from the CLI.
 
+The report measures spending categories against their YNAB goal target, not the available balance — the budget assigns money to cover spending after the fact, so mid-month balances are zero or negative and don't reflect budget progress. The full behavioral contract (delivery pipeline, calculation rules, colors, and known caveats) is documented in `Nabster.Reporting/Reports/Daily/README.md`; read it before changing `DailyReport.cs`.
+
 ## Build and test commands
 
 ### Prerequisites

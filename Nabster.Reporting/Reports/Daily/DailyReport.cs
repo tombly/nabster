@@ -54,17 +54,19 @@ public class DailyReport(IEnumerable<IYnabService> _ynabServices)
                     ? c.Goal_target!.Value.FromMilliunits()
                     : c.Budgeted.FromMilliunits();
 
-                // When spending exceeds the monthly target, show how far over we are
-                // as a negative amount (target minus spend). The available balance
-                // would read $0 here because the assigned amount gets bumped up to
-                // cover the overspend, hiding the overage. Otherwise show the balance.
-                var amount = hasTarget && target + activity < 0
+                // Measure the month's spending against the target rather than the
+                // available balance: money is assigned to cover spending after the
+                // fact, so mid-month the balance is negative (or zero) even when
+                // spending is well under the target. Target plus activity gives the
+                // amount left to spend this month regardless of how much has been
+                // assigned so far, and goes negative by exactly the overspend.
+                // Categories without a goal fall back to the available balance.
+                var amount = hasTarget
                     ? target + activity
                     : available;
 
                 var absActivity = Math.Abs(activity);
                 var absAmount = Math.Abs(amount);
-                var showsOnlyZeroAmount = target == 0 && activity == 0;
 
                 var amountText = amount == 0
                     ? "$0"
@@ -75,7 +77,9 @@ public class DailyReport(IEnumerable<IYnabService> _ynabServices)
                     ? (int)Math.Round(absActivity / target * 100)
                     : null;
 
-                var displayAmount = percent.HasValue || showsOnlyZeroAmount
+                // Show "amount/total" only when there is a total to show and the
+                // percent line isn't already displaying it.
+                var displayAmount = percent.HasValue || target == 0
                     ? amountText
                     : $"{amountText}/{totalText}";
                 var amountColor = amount > 0 ? "#22c55e" : amount < 0 ? "#ef4444" : "#64748b";
