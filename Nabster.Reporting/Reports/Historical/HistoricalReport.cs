@@ -64,9 +64,11 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
             // An account's current balance is the sum of every transaction it
             // has ever had. Since we only download the past year, derive the
             // balance at the start of the window by subtracting the downloaded
-            // transactions from the current balance.
+            // transactions from the current balance. For debt accounts this is
+            // only an estimate: the balance includes interest/escrow charges
+            // that aren't in the transaction list, so the series is re-anchored
+            // after the simulated adjustments are applied below.
             var startingBalance = account.Balance.FromMilliunits() - accountTransactions.Sum(t => t.Amount.FromMilliunits());
-            startingBalances[account.Name] = startingBalance;
 
             var cumulative = startingBalance;
             foreach (var transaction in accountTransactions)
@@ -98,6 +100,16 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
 
                 cumulative += amount;
             }
+
+            // The simulated interest/escrow amounts are also baked into the
+            // derived starting balance, so they'd otherwise be counted twice.
+            // Shift the whole series so it ends exactly at the account's
+            // actual balance. For accounts without adjustments the delta is
+            // zero.
+            var delta = account.Balance.FromMilliunits() - cumulative;
+            startingBalances[account.Name] = startingBalance + delta;
+            foreach (var transactionModel in accountModel.Transactions)
+                transactionModel.RunningBalance += delta;
         }
 
         // Accumulate all account transactions into the group's list.
