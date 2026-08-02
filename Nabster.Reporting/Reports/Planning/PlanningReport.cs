@@ -1,6 +1,7 @@
 using Nabster.Reporting.Reports.Planning.Models;
 using Nabster.Reporting.Services;
 using Ynab.Api.Client.Extensions;
+using Ynab.Api.Client.Models;
 
 namespace Nabster.Reporting.Reports.Planning;
 
@@ -15,37 +16,37 @@ public class PlanningReport(IEnumerable<IYnabService> _ynabServices)
     {
         var ynabService = _ynabServices.Single(s => s.IsDemo == isDemo)!;
 
-        var budgetDetail = await ynabService.Client.GetBudgetDetailAsync(budgetName);
+        var budgetDetail = await ynabService.Client.GetPlanDetailAsync(budgetName);
 
         // The categories don't have their group name property set automatically
-        // (but they're returned in a separate collection) so we patch them here.
-        foreach (var category in budgetDetail.Categories!)
-            category.Category_group_name = budgetDetail.Category_groups!.FirstOrDefault(g => g.Id == category.Category_group_id)?.Name;
+        // (but they're returned in a separate collection) so we look it up here.
+        var groupNameById = budgetDetail.CategoryGroups!.ToDictionary(g => g.Id, g => g.Name);
+        string? GroupName(Category c) => groupNameById.GetValueOrDefault(c.CategoryGroupId);
 
         // Build our model.
         var model = new PlanningReportModel
         {
             BudgetName = budgetDetail.Name,
-            Groups = [.. budgetDetail.Categories
-                .Where(c => c.Category_group_id != Guid.Parse("1a129df6-4857-4ed9-8961-5b803b27707e")) // Skip credit card categories.
-                .Where(c => c.Category_group_id != Guid.Parse("5fb28acc-c607-42dc-ab04-7963a6fe718d")) // Skip internal categories.
-                .Select(c => c.Category_group_name)
+            Groups = [.. budgetDetail.Categories!
+                .Where(c => c.CategoryGroupId != Guid.Parse("1a129df6-4857-4ed9-8961-5b803b27707e")) // Skip credit card categories.
+                .Where(c => c.CategoryGroupId != Guid.Parse("5fb28acc-c607-42dc-ab04-7963a6fe718d")) // Skip internal categories.
+                .Select(GroupName)
                 .Distinct()
                 .Select(groupName =>
                     new PlanningGroupModel
                     {
                         CategoryGroupName = groupName!,
-                        Categories = [.. budgetDetail.Categories
-                            .Where(c => c.Category_group_name == groupName)
+                        Categories = [.. budgetDetail.Categories!
+                            .Where(c => GroupName(c) == groupName)
                             .Where(c => !c.Deleted)
                             .Where(c => !c.Hidden)
                             .Select(c => new PlanningCategoryModel
                             {
                                 CategoryName = c.Name,
-                                GoalCadence = BuildGoalCadence(c.Goal_cadence, c.Goal_cadence_frequency, c.Goal_target),
-                                GoalDay = BuildDueDate(c.Goal_cadence, c.Goal_day, c.Goal_target_month),
-                                GoalTarget = c.Goal_target > 0 ? c.Goal_target.Value.FromMilliunits() : 0,
-                                GoalPercentageComplete = c.Goal_target > 0 && (c.Goal_cadence == 0 || c.Goal_cadence == null) ? c.Goal_percentage_complete / 100m ?? 0 : null,
+                                GoalCadence = BuildGoalCadence(c.GoalCadence, c.GoalCadenceFrequency, c.GoalTarget),
+                                GoalDay = BuildDueDate(c.GoalCadence, c.GoalDay, c.GoalTargetMonth),
+                                GoalTarget = c.GoalTarget > 0 ? c.GoalTarget.Value.FromMilliunits() : 0,
+                                GoalPercentageComplete = c.GoalTarget > 0 && (c.GoalCadence == 0 || c.GoalCadence == null) ? c.GoalPercentageComplete / 100m ?? 0 : null,
                                 MonthlyCost = c.MonthlyNeed().FromMilliunits(),
                                 YearlyCost = (c.MonthlyNeed() * 12).FromMilliunits()
                             })
@@ -124,10 +125,10 @@ public class PlanningReport(IEnumerable<IYnabService> _ynabServices)
         return cadence;
     }
 
-    private static string BuildDueDate(int? goalCadence, int? goalDay, DateTimeOffset? goalTargetMonth)
+    private static string BuildDueDate(int? goalCadence, int? goalDay, DateOnly? goalTargetMonth)
     {
         // A day offset modifier for the goal's due date. When goal_cadence is 2
-        // (Weekly), this value specifies which day of the week the goal is due 
+        // (Weekly), this value specifies which day of the week the goal is due
         // (0 = Sunday, 6 = Saturday). Otherwise, this value specifies which day of the
         // month the goal is due (1 = 1st, 31 = 31st, null = Last day of Month).
         var day = string.Empty;
@@ -138,7 +139,7 @@ public class PlanningReport(IEnumerable<IYnabService> _ynabServices)
         else
             day = goalDay == null ? "Last day of month" : $"{goalDay}{SuffixForDay(goalDay.Value)}";
 
-        var targetMonth = goalTargetMonth.HasValue ? $"{goalTargetMonth.Value.LocalDateTime:MMM-dd}" : null;
+        var targetMonth = goalTargetMonth.HasValue ? $"{goalTargetMonth.Value:MMM-dd}" : null;
 
         // There will never be both a goal day and a goal target month so we just
         // show one of them as the due date.

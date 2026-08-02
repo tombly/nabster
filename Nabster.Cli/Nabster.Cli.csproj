@@ -21,9 +21,9 @@
     <PackageReference Include="Ynab.Api.Client.Extensions" />
   </ItemGroup>
 
-  <ItemGroup> 
-    <ProjectReference Include="../Nabster.Reporting/Nabster.Reporting.csproj" /> 
-  </ItemGroup> 
+  <ItemGroup>
+    <ProjectReference Include="../Nabster.Reporting/Nabster.Reporting.csproj" />
+  </ItemGroup>
   
 
 </Project>

@@ -3,6 +3,7 @@ using Nabster.Reporting.Reports.Spend.Models;
 using Nabster.Reporting.Services;
 using Ynab.Api.Client;
 using Ynab.Api.Client.Extensions;
+using Ynab.Api.Client.Models;
 
 namespace Nabster.Reporting.Reports.Spend;
 
@@ -16,12 +17,12 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
     {
         var ynabService = _ynabServices.Single(s => s.IsDemo == isDemo)!;
         
-        var budgetDetail = await ynabService.Client.GetBudgetDetailAsync(budgetName);
+        var budgetDetail = await ynabService.Client.GetPlanDetailAsync(budgetName);
 
         // Get all the transactions for the current month for the given category.
         var categoryId = budgetDetail.Categories!.FirstOrDefault(c => c.Name.Equals(categoryName, StringComparison.InvariantCultureIgnoreCase))?.Id;
-        var startOfMonth = new DateTimeOffset(DateTime.Parse(month).Year, DateTime.Parse(month).Month, 1, 0, 0, 0, TimeSpan.Zero);
-        var transactions = (await ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), startOfMonth, null, null)).Data.Transactions;
+        var startOfMonth = new DateOnly(DateTime.Parse(month).Year, DateTime.Parse(month).Month, 1);
+        var transactions = (await ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), startOfMonth)).Transactions;
 
         // Flatten subtransactions into the main transaction list.
         var allTransactions = new List<TransactionDetail>();
@@ -39,10 +40,13 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
                         Date = transaction.Date,
                         Amount = sub.Amount,
                         Memo = sub.Memo ?? transaction.Memo,
-                        Payee_name = transaction.Payee_name,
-                        Category_id = sub.Category_id ?? transaction.Category_id,
-                        Account_id = transaction.Account_id,
-                        Account_name = transaction.Account_name,
+                        Cleared = transaction.Cleared,
+                        Approved = transaction.Approved,
+                        Deleted = transaction.Deleted,
+                        PayeeName = transaction.PayeeName,
+                        CategoryId = sub.CategoryId ?? transaction.CategoryId,
+                        AccountId = transaction.AccountId,
+                        AccountName = transaction.AccountName,
                         Subtransactions = new List<SubTransaction>() // subtransactions of subtransactions are not supported
                     };
                     allTransactions.Add(subDetail);
@@ -52,15 +56,10 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
 
         // Now filter and process allTransactions instead of transactions
         allTransactions = allTransactions
-            .Where(t => t.Category_id == categoryId)
+            .Where(t => t.CategoryId == categoryId)
             .Where(t => t.Date.Month == DateTime.Parse(month).Month)
+            .Select(t => t with { Memo = t.Memo ?? string.Empty, PayeeName = t.PayeeName ?? string.Empty })
             .ToList();
-
-        foreach (var transaction in allTransactions)
-        {
-            transaction.Memo ??= string.Empty;
-            transaction.Payee_name ??= string.Empty;
-        }
 
         // Group the transactions by their memo text prefix.
         var model = new SpendReportModel
@@ -74,7 +73,7 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
                 Transactions = g.Select(t => new SpendTransactionModel
                 {
                     Description = BuildDescription(g.Key, t),
-                    Date = t.Date,
+                    Date = new DateTimeOffset(t.Date.ToDateTime(TimeOnly.MinValue)),
                     Amount = t.Amount.FromMilliunits()
                 }).ToList().OrderBy(t => t.Description).ToList()
             }).ToList()
@@ -103,7 +102,7 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
     
     private static string BuildDescription(string memoPrefix, TransactionDetail transaction)
     {
-        var payee = CleanPayee(transaction.Payee_name!);
+        var payee = CleanPayee(transaction.PayeeName!);
         
         // Extract the detail part after the prefix
         var match = MemoRegex().Match(transaction.Memo!);

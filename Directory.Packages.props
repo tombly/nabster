@@ -30,8 +30,8 @@
     <!-- MCP packages -->
     <PackageVersion Include="ModelContextProtocol" Version="1.3.0" />
     <!-- YNAB packages -->
-    <PackageVersion Include="Ynab.Api.Client" Version="1.77.0.1" />
-    <PackageVersion Include="Ynab.Api.Client.Extensions" Version="1.77.0.3" />
-    <PackageVersion Include="Ynab.Api.Client.Mock" Version="1.77.0.1" />
+    <PackageVersion Include="Ynab.Api.Client" Version="2.0.0" />
+    <PackageVersion Include="Ynab.Api.Client.Extensions" Version="2.0.0" />
+    <PackageVersion Include="Ynab.Api.Client.Mock" Version="2.0.0" />
   </ItemGroup>
 </Project>

@@ -2,6 +2,7 @@ using Nabster.Reporting.Reports.Historical.Models;
 using Nabster.Reporting.Services;
 using Ynab.Api.Client;
 using Ynab.Api.Client.Extensions;
+using Ynab.Api.Client.Models;
 
 namespace Nabster.Reporting.Reports.Historical;
 
@@ -16,8 +17,8 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
     {
         var ynabService = _ynabServices.Single(s => s.IsDemo == isDemo)!;
 
-        var budgetDetail = await ynabService.Client.GetBudgetDetailAsync(budgetName);
-        var accounts = (await ynabService.Client.GetAccountsAsync(budgetDetail.Id.ToString(), null)!).Data.Accounts.Where(a => !a.Closed);
+        var budgetDetail = await ynabService.Client.GetPlanDetailAsync(budgetName);
+        var accounts = (await ynabService.Client.GetAccountsAsync(budgetDetail.Id.ToString())).Accounts.Where(a => !a.Closed);
 
         // Create our list of account name prefixes that we'll group the
         // accounts by.
@@ -45,8 +46,8 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
         // Only download the past year of transactions. Anything older isn't
         // shown on the report, and downloading the entire history is slow for
         // long-lived budgets.
-        var sinceDate = DateTimeOffset.Now.AddDays(-365);
-        var transactions = (await ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), sinceDate, null, null)).Data.Transactions.ToList();
+        var sinceDate = DateOnly.FromDateTime(DateTime.Now.AddDays(-365));
+        var transactions = (await ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), sinceDate)).Transactions.ToList();
 
         // Each account's balance at the start of the window, so the running
         // balances stay anchored to absolute account balances instead of the
@@ -59,7 +60,7 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
             var accountGroupModel = model.AccountGroups.First(g => g.Prefix == accountPrefix);
             var accountModel = accountGroupModel.Accounts.First(a => account.Name == a.Name);
 
-            var accountTransactions = transactions.Where(t => t.Account_name == account.Name).OrderBy(t => t.Date).ToList();
+            var accountTransactions = transactions.Where(t => t.AccountName == account.Name).OrderBy(t => t.Date).ToList();
 
             // An account's current balance is the sum of every transaction it
             // has ever had. Since we only download the past year, derive the
@@ -77,23 +78,23 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
                 var amount = transaction.Amount.FromMilliunits();
 
                 // Account for any loan interest.
-                if (account.Debt_interest_rates!.Any() && cumulative != 0)
+                if (account.DebtInterestRates is { Count: > 0 } && cumulative != 0)
                 {
-                    var interestRate = LookupPeriodicValue(account.Debt_interest_rates!, date);
+                    var interestRate = LookupPeriodicValue(account.DebtInterestRates, date);
                     var interest = (Math.Abs(cumulative) * (interestRate / 100m)) / 12m;
                     amount -= interest;
                 }
 
                 // Account for any escrow amounts.
-                if (account.Debt_escrow_amounts!.Any() && cumulative != 0)
+                if (account.DebtEscrowAmounts is { Count: > 0 } && cumulative != 0)
                 {
-                    var escrowAmount = LookupPeriodicValue(account.Debt_escrow_amounts!, date);
+                    var escrowAmount = LookupPeriodicValue(account.DebtEscrowAmounts, date);
                     amount -= escrowAmount;
                 }
 
                 accountModel.Transactions.Add(new HistoricalTransactionModel
                 {
-                    Date = date,
+                    Date = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue)),
                     Amount = amount,
                     RunningBalance = cumulative + amount
                 });
@@ -141,7 +142,7 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
         return model;
     }
 
-    private static decimal LookupPeriodicValue(LoanAccountPeriodicValue periodicValue, DateTimeOffset date)
+    private static decimal LookupPeriodicValue(LoanAccountPeriodicValue periodicValue, DateOnly date)
     {
         if (!periodicValue.Any())
             throw new Exception("No periodic values");
@@ -149,7 +150,7 @@ public class HistoricalReport(IEnumerable<IYnabService> _ynabServices)
         var foundValue = 0L;
         foreach (var rate in periodicValue.OrderBy(r => DateTime.Parse(r.Key)))
         {
-            if (DateTime.Parse(rate.Key) > date)
+            if (DateOnly.FromDateTime(DateTime.Parse(rate.Key)) > date)
                 break;
             foundValue = rate.Value;
         }

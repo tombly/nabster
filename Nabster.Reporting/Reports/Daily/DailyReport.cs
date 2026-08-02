@@ -28,7 +28,7 @@ public class DailyReport(IEnumerable<IYnabService> _ynabServices)
     {
         var ynabService = _ynabServices.Single(s => s.IsDemo == isDemo)!;
 
-        var budgetDetail = await ynabService.Client.GetBudgetDetailAsync(budgetName);
+        var budgetDetail = await ynabService.Client.GetPlanDetailAsync(budgetName);
 
         var categoryFilter = categoryNames is { Length: > 0 }
             ? new HashSet<string>(categoryNames, StringComparer.OrdinalIgnoreCase)
@@ -49,9 +49,9 @@ public class DailyReport(IEnumerable<IYnabService> _ynabServices)
                 // percentage stays anchored to the "amount to assign" even when the
                 // assigned amount is bumped up to cover overspending. Categories
                 // without a goal fall back to the assigned amount.
-                var hasTarget = c.Goal_target is > 0;
+                var hasTarget = c.GoalTarget is > 0;
                 var target = hasTarget
-                    ? c.Goal_target!.Value.FromMilliunits()
+                    ? c.GoalTarget!.Value.FromMilliunits()
                     : c.Budgeted.FromMilliunits();
 
                 // Measure the month's spending against the target rather than the

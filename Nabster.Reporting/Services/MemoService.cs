@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Ynab.Api.Client;
 using Ynab.Api.Client.Extensions;
+using Ynab.Api.Client.Models;
 
 namespace Nabster.Reporting.Services;
 
@@ -20,10 +21,10 @@ public partial class MemoService(IYnabService _ynabService)
     public async Task UpdateTransactionsAsync(DateTimeOffset sinceDate)
     {
         // Get the budget detail
-        var budgetDetail = await _ynabService.Client.GetBudgetDetailAsync(null);
-        
+        var budgetDetail = await _ynabService.Client.GetPlanDetailAsync(null);
+
         // Get a list of all transactions since the specified date
-        var transactions = (await _ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), sinceDate, null, null)).Data.Transactions;
+        var transactions = (await _ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), DateOnly.FromDateTime(sinceDate.Date))).Transactions;
         
         // Build a lookup dictionary for categories
         var categoryLookup = new Dictionary<Guid, (string GroupName, string CategoryName)>();
@@ -37,7 +38,7 @@ public partial class MemoService(IYnabService _ynabService)
             if (category.Name.Equals("Archive", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var groupName = budgetDetail.Category_groups!.FirstOrDefault(g => g.Id == category.Category_group_id)?.Name ?? string.Empty;
+            var groupName = budgetDetail.CategoryGroups!.FirstOrDefault(g => g.Id == category.CategoryGroupId)?.Name ?? string.Empty;
             
             // Skip internal category groups
             if (groupName.Equals("Internal Master Category", StringComparison.OrdinalIgnoreCase) ||
@@ -59,9 +60,9 @@ public partial class MemoService(IYnabService _ynabService)
                 // Check subtransactions and warn about any that don't have expected memo format
                 foreach (var subtransaction in transaction.Subtransactions)
                 {
-                    if (subtransaction.Category_id != null && subtransaction.Category_id != Guid.Empty)
+                    if (subtransaction.CategoryId != null && subtransaction.CategoryId != Guid.Empty)
                     {
-                        if (categoryLookup.TryGetValue(subtransaction.Category_id.Value, out var categoryInfo))
+                        if (categoryLookup.TryGetValue(subtransaction.CategoryId.Value, out var categoryInfo))
                         {
                             var decoded = DecodeMemo(subtransaction.Memo ?? string.Empty);
                             var expectedPrefix = $"{RemoveNonAlphanumeric(categoryInfo.GroupName)}{RemoveNonAlphanumeric(categoryInfo.CategoryName)}";
@@ -72,7 +73,7 @@ public partial class MemoService(IYnabService _ynabService)
                                 Console.ForegroundColor = ConsoleColor.Yellow;
                                 Console.WriteLine($"WARNING: Subtransaction has unexpected memo format:");
                                 Console.WriteLine($"  Date: {transaction.Date:yyyy-MM-dd}");
-                                Console.WriteLine($"  Payee: {transaction.Payee_name}");
+                                Console.WriteLine($"  Payee: {transaction.PayeeName}");
                                 Console.WriteLine($"  Category: {categoryInfo.GroupName} / {categoryInfo.CategoryName}");
                                 Console.WriteLine($"  Current memo: {subtransaction.Memo ?? "(empty)"}");
                                 Console.WriteLine($"  Expected format: {CategoryMarker}[{expectedPrefix}]");
@@ -87,14 +88,14 @@ public partial class MemoService(IYnabService _ynabService)
             
             // Process parent transaction only (no subtransactions)
             var needsUpdate = CheckNeedsMemoUpdate(
-                transaction.Category_id,
+                transaction.CategoryId,
                 transaction.Memo,
                 categoryLookup,
                 out var newMemo);
-            
+
             if (needsUpdate)
             {
-                Console.WriteLine($"Transaction: {transaction.Date:yyyy-MM-dd} - {transaction.Payee_name}");
+                Console.WriteLine($"Transaction: {transaction.Date:yyyy-MM-dd} - {transaction.PayeeName}");
                 Console.WriteLine($"  Before: {transaction.Memo ?? "(empty)"}");
                 Console.WriteLine($"  After:  {newMemo}");
                 Console.WriteLine();

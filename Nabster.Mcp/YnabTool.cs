@@ -30,7 +30,7 @@ public static class YnabTool
         var httpClient = new HttpClient();
         httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         var client = new YnabApiClient(httpClient);
-        var budgets = await client.GetBudgetsAsync(false);
-        return budgets.Data?.Budgets?.FirstOrDefault()?.Name ?? "No budgets found";
+        var plans = await client.GetPlansAsync(false);
+        return plans.Plans?.FirstOrDefault()?.Name ?? "No budgets found";
     }
 }
