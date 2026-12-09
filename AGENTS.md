@@ -42,13 +42,25 @@ It generates the report and saves it as either an Excel spreadsheet or self-cont
 
 ### Spend Report
 
-This report lists all transactions for a specific category and month. The transactions are grouped by the memo field. This is particularly useful if you have one category for your discretionary spending, but still want to be able to sub-categorize your spending.
+This report lists all transactions for one or more categories in a given month. Each category's transactions are grouped by the memo field. In Excel each category gets its own sheet; in HTML the categories are listed one after another, followed by a report total. This is particularly useful if you have one category for your discretionary spending, but still want to be able to sub-categorize your spending.
 
 ### Daily Report
 
 This report is a short plain-text summary of the current month's activity for a selected set of categories, showing the spending amount and percentage of the monthly budget used. It is intended to be delivered as an email on a schedule via the function app, but can also be generated locally from the CLI.
 
 The report measures spending categories against their YNAB goal target, not the available balance — the budget assigns money to cover spending after the fact, so mid-month balances are zero or negative and don't reflect budget progress. The full behavioral contract (delivery pipeline, calculation rules, colors, and known caveats) is documented in `Nabster.Reporting/Reports/Daily/README.md`; read it before changing `DailyReport.cs`.
+
+## Utility commands
+
+### Retarget
+
+Restarts a repeating 'Needed for spending' target at a new amount without leaving noise in the category's history. YNAB doesn't keep a per-month copy of a target. It recalculates every month from the target's creation month onward using the current amount, so editing the amount makes past months look underfunded or overfunded. Months before the creation month show no target at all. Retarget (`RetargetService`) instead:
+
+- Sets assigned to cover the month's activity exactly for every month up to and including the last payment, so the balance stays at zero. The payment month is the latest month with spending, or is given with `--paid-month`.
+- Assigns what the new target needs for every month from the one after the payment through the current month, using YNAB's formula: (target − funded) ÷ months left until due, rounded up to the cent.
+- Changes the target's amount if the target already starts in the month after the payment. Otherwise it deletes the target and prints the settings to recreate it with in YNAB in that month, because the API can't create a repeating target with a due date.
+
+It only shows the changes unless `--execute` is given. After recreating a target, run it again without `--execute`; it should find nothing to change.
 
 ## Build and test commands
 
@@ -94,11 +106,14 @@ dotnet publish Nabster.Server --configuration Release
 # Generate reports
 dotnet run --project Nabster.Cli -- report planning
 dotnet run --project Nabster.Cli -- report historical
-dotnet run --project Nabster.Cli -- report spend --category-name "Groceries" --month "2025-09"
+dotnet run --project Nabster.Cli -- report spend --category-names "Groceries" "Dining Out" --month "2025-09"
 dotnet run --project Nabster.Cli -- report daily --category-names Discretionary Groceries Unplanned
 
 # Generate the daily report by calling the function app
 dotnet run --project Nabster.Cli -- report daily --url http://localhost:7071/api/IncomingMessage
+
+# Restart a target at a new amount (shows the changes; add --execute to make them)
+dotnet run --project Nabster.Cli -- utility retarget --category-name "Insurance : Renters" --target 240
 ```
 
 **Azure Functions (Local Development):**

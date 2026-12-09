@@ -40,10 +40,13 @@
             "args": [
                 "report",
                 "spend",
-                "--category-name",
+                "--category-names",
                 "Discretionary",
+                "Groceries",
+                "Unplanned",
+                "Medical",
                 "--month",
-                "2026-07"
+                "2026-11"
             ],
             "cwd": "${workspaceFolder}/Nabster.Cli",
             "stopAtEntry": false,
