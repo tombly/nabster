@@ -16,56 +16,60 @@ param apicName string
 @description('The resource name of the logic app')
 param logicAppName string
 
+@description('The YNAB personal access token. Set it for the first deploy or to change it; otherwise leave it out, and the vault keeps its value.')
 @secure()
-param ynabAccessToken string
+param ynabAccessToken string = ''
 
+@description('The SMTP2GO API key. Set it for the first deploy or to change it; otherwise leave it out, and the vault keeps its value.')
 @secure()
-param smtp2GoApiKey string
+param smtp2GoApiKey string = ''
 
+@description('The SMTP2GO sender address. Set it for the first deploy or to change it; otherwise leave it out, and the vault keeps its value.')
 @secure()
-param smtp2GoEmailAddress string
+param smtp2GoEmailAddress string = ''
 
 @description('The email addresses to send to the function (used by logic app).')
 param toEmailAddresses array
 
-resource functionApp 'Microsoft.Web/sites@2021-03-01' = {
-  name: functionAppName
+
+// Flex Consumption (since 2026-12-08; a Windows Consumption plan, Y1, before). On Y1 the app's
+// content lived on a file share that only an account key could reach; on Flex the code is a
+// package in a blob container, and the app reaches storage with its identity, so the storage
+// account takes no keys.
+resource hostingPlan 'Microsoft.Web/serverfarms@2024-04-01' = {
+  name: '${functionAppName}-plan'
   location: location
   kind: 'functionapp'
+  sku: {
+    tier: 'FlexConsumption'
+    name: 'FC1'
+  }
+  properties: {
+    reserved: true
+  }
+}
+
+resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
+  name: functionAppName
+  location: location
+  kind: 'functionapp,linux'
   identity: {
     type: 'SystemAssigned'
   }
   properties: {
     serverFarmId: hostingPlan.id
+    httpsOnly: true
     siteConfig: {
+      minTlsVersion: '1.2'
+      ftpsState: 'Disabled'
       appSettings: [
         {
-          name: 'AzureWebJobsStorage'
-          value: 'DefaultEndpointsProtocol=https;AccountName=${storageAccountName};EndpointSuffix=${environment().suffixes.storage};AccountKey=${storageAccount.listKeys().keys[0].value}'
-        }
-        {
-          name: 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING'
-          value: 'DefaultEndpointsProtocol=https;AccountName=${storageAccountName};EndpointSuffix=${environment().suffixes.storage};AccountKey=${storageAccount.listKeys().keys[0].value}'
-        }
-        {
-          name: 'WEBSITE_CONTENTSHARE'
-          value: toLower(functionAppName)
-        }
-        {
-          name: 'FUNCTIONS_EXTENSION_VERSION'
-          value: '~4'
-        }
-        {
-          name: 'WEBSITE_NODE_DEFAULT_VERSION'
-          value: '~14'
+          name: 'AzureWebJobsStorage__accountName'
+          value: storageAccount.name
         }
         {
           name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
           value: applicationInsights.properties.ConnectionString
-        }
-        {
-          name: 'FUNCTIONS_WORKER_RUNTIME'
-          value: 'dotnet-isolated'
         }
         {
           name: 'YNAB_ACCESS_TOKEN'
@@ -80,17 +84,33 @@ resource functionApp 'Microsoft.Web/sites@2021-03-01' = {
           value: '@Microsoft.KeyVault(VaultName=${vault.name};SecretName=Smtp2GoEmailAddress)'
         }
       ]
-      ftpsState: 'Disabled'
-      minTlsVersion: '1.2'
-      functionAppScaleLimit: 1
     }
-    httpsOnly: true
+    functionAppConfig: {
+      deployment: {
+        storage: {
+          type: 'blobContainer'
+          value: '${storageAccount.properties.primaryEndpoints.blob}${deploymentContainer.name}'
+          authentication: {
+            type: 'SystemAssignedIdentity'
+          }
+        }
+      }
+      scaleAndConcurrency: {
+        // One a day, from the Logic App.
+        maximumInstanceCount: 1
+        instanceMemoryMB: 2048
+      }
+      runtime: {
+        name: 'dotnet-isolated'
+        version: '10.0'
+      }
+    }
   }
 }
 
 // Deploys sign in with Entra (az functionapp deployment), so the publishing username and password
 // Azure makes by default are turned off, for FTP and for the SCM (Kudu) site.
-resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2022-09-01' = {
+resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
   parent: functionApp
   name: 'scm'
   properties: {
@@ -98,17 +118,12 @@ resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@20
   }
 }
 
-resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2022-09-01' = {
+resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-04-01' = {
   parent: functionApp
   name: 'ftp'
   properties: {
     allow: false
   }
-}
-
-resource functionAppHost 'Microsoft.Web/sites/host@2022-09-01' existing = {
-  name: 'default'
-  parent: functionApp
 }
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2022-05-01' = {
@@ -125,6 +140,31 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2022-05-01' = {
     supportsHttpsTrafficOnly: true
     defaultToOAuthAuthentication: true
     minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+    // No account keys: the app reaches its storage with its identity.
+    allowSharedKeyAccess: false
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2022-05-01' existing = {
+  parent: storageAccount
+  name: 'default'
+}
+
+// Where the code goes: deploy-code.sh uploads the package here, and the app reads it from here.
+resource deploymentContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2022-05-01' = {
+  parent: blobService
+  name: 'app-package'
+}
+
+// The app's identity reaches its storage (the host's own blobs and the package) as Blob Data Owner.
+resource storageBlobDataOwner 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storageAccount.id, functionApp.id, 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')
+  scope: storageAccount
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')
+    principalId: functionApp.identity.principalId
+    principalType: 'ServicePrincipal'
   }
 }
 
@@ -172,70 +212,34 @@ resource vault 'Microsoft.KeyVault/vaults@2021-11-01-preview' = {
   }
 }
 
-resource vaultSecretFunctionAppKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
-  parent: vault
-  name: 'FunctionAppKey'
-  tags: {
-    'file-encoding': 'utf-8'
-  }
-  properties: {
-    attributes: {
-      enabled: true
-    }
-    value: functionAppHost.listKeys().functionKeys.default
-  }
-}
-
-resource vaultSecretSmtp2goApiKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
-  parent: vault
-  name: 'Smtp2GoApiKey'
-  tags: {
-    'file-encoding': 'utf-8'
-  }
-  properties: {
-    attributes: {
-      enabled: true
-    }
-    value: smtp2GoApiKey
-  }
-}
-
-resource vaultSecretSmtp2GoEmailAddress 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
-  parent: vault
-  name: 'Smtp2GoEmailAddress'
-  tags: {
-    'file-encoding': 'utf-8'
-  }
-  properties: {
-    attributes: {
-      enabled: true
-    }
-    value: smtp2GoEmailAddress
-  }
-}
-
-resource vaultSecretYnabAccessToken 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+// The app's secrets, written only when the parameter file sets them (the first deploy, or to change
+// one). They used to be required and were written on every deploy, so a parameter file older
+// than the vault put an old value back (Smtp2GoEmailAddress, found 2026-12-08). Set them in the
+// vault directly otherwise (az keyvault secret set). FunctionAppKey, the key the Logic App calls
+// the function with, is copied from the app by deploy-code.sh, since the key exists only once the
+// code is running.
+resource vaultSecretYnabAccessToken 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(ynabAccessToken)) {
   parent: vault
   name: 'YnabAccessToken'
-  tags: {
-    'file-encoding': 'utf-8'
-  }
   properties: {
-    attributes: {
-      enabled: true
-    }
     value: ynabAccessToken
   }
 }
 
-resource hostingPlan 'Microsoft.Web/serverfarms@2021-03-01' = {
-  name: functionAppName
-  location: location
-  sku: {
-    name: 'Y1'
-    tier: 'Dynamic'
+resource vaultSecretSmtp2GoApiKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(smtp2GoApiKey)) {
+  parent: vault
+  name: 'Smtp2GoApiKey'
+  properties: {
+    value: smtp2GoApiKey
   }
-  properties: {}
+}
+
+resource vaultSecretSmtp2GoEmailAddress 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(smtp2GoEmailAddress)) {
+  parent: vault
+  name: 'Smtp2GoEmailAddress'
+  properties: {
+    value: smtp2GoEmailAddress
+  }
 }
 
 resource apiConnectionKeyVault 'Microsoft.Web/connections@2016-06-01' = {
@@ -312,7 +316,7 @@ resource stg 'Microsoft.Logic/workflows@2019-05-01' = {
           }
           type: 'Http'
           inputs: {
-            uri: 'https://${functionAppName}.azurewebsites.net/api/IncomingMessage'
+            uri: 'https://${functionApp.properties.defaultHostName}/api/IncomingMessage'
             method: 'POST'
             headers: {
               'x-functions-key': '@{body(\'Get_secret\')?[\'value\']}'

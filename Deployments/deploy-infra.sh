@@ -5,7 +5,7 @@ fi
 
 # Create variables for our resource names.
 resource_group=$1
-function_app="$1-functionapp"
+function_app="$1-flex"
 key_vault="$1-keyvault"
 logic_app="$1-logicapp"
 
