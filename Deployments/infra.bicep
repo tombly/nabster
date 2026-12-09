@@ -60,8 +60,8 @@ resource functionApp 'Microsoft.Web/sites@2021-03-01' = {
           value: '~14'
         }
         {
-          name: 'APPINSIGHTS_INSTRUMENTATIONKEY'
-          value: applicationInsights.properties.InstrumentationKey
+          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+          value: applicationInsights.properties.ConnectionString
         }
         {
           name: 'FUNCTIONS_WORKER_RUNTIME'
@@ -80,11 +80,29 @@ resource functionApp 'Microsoft.Web/sites@2021-03-01' = {
           value: '@Microsoft.KeyVault(VaultName=${vault.name};SecretName=Smtp2GoEmailAddress)'
         }
       ]
-      ftpsState: 'FtpsOnly'
+      ftpsState: 'Disabled'
       minTlsVersion: '1.2'
       functionAppScaleLimit: 1
     }
     httpsOnly: true
+  }
+}
+
+// Deploys sign in with Entra (az functionapp deployment), so the publishing username and password
+// Azure makes by default are turned off, for FTP and for the SCM (Kudu) site.
+resource scmBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2022-09-01' = {
+  parent: functionApp
+  name: 'scm'
+  properties: {
+    allow: false
+  }
+}
+
+resource ftpBasicAuth 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2022-09-01' = {
+  parent: functionApp
+  name: 'ftp'
+  properties: {
+    allow: false
   }
 }
 
@@ -138,7 +156,6 @@ resource vault 'Microsoft.KeyVault/vaults@2021-11-01-preview' = {
   properties: {
     accessPolicies: []
     enableRbacAuthorization: true
-    enableSoftDelete: false
     softDeleteRetentionInDays: 90
     enabledForDeployment: false
     enabledForDiskEncryption: false
