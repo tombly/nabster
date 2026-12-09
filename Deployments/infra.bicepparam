@@ -1,7 +1,7 @@
 using './infra.bicep'
 
 param vaultName = 'mynabster-keyvault'
-param functionAppName = 'mynabster-functionapp'
+param functionAppName = 'mynabster-flex'
 param storageAccountName = 'mynabsterfuncstorage'
 param apicName = 'mynabster-apic'
 param logicAppName = 'mynabster-logicapp'

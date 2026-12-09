@@ -9,7 +9,7 @@ The daily summary report is produced by a function app. A logic app calls the fu
 
 ![Design](Images/design.svg)
 
-All secrets are stored in a key vault. The function app and logic app use system-assigned managed identities to authenticate with the key vault. The CLI uses the default Azure credential to authenticate with the key vault. Similarly, when running the function app locally, it also uses the default Azure credential to access the key vault. Both the function app and logic app use a consumption plan to minimize costs.
+All secrets are stored in a key vault. The function app and logic app use system-assigned managed identities to authenticate with the key vault. The CLI uses the default Azure credential to authenticate with the key vault. Similarly, when running the function app locally, it also uses the default Azure credential to access the key vault. The function app runs on a Flex Consumption plan and the logic app on a consumption plan, to minimize costs. The function app reaches its storage with its identity too, so the storage account takes no keys.
 
 ## Code structure
 
@@ -60,7 +60,7 @@ Clone the repo and open up the folder (I use VS Code for Mac with the C# Dev Kit
 
 **1. Customize the infrastructure**
 
-Edit the `Deployments/infra.bicepparam` file to name the Azure resources that will be created and to set your YNAB personal access token, SMTP2GO credentials, and the email addresses that should receive the daily report.
+Edit the `Deployments/infra.bicepparam` file to name the Azure resources that will be created and to set your YNAB personal access token, SMTP2GO credentials, and the email addresses that should receive the daily report. The token and SMTP2GO credentials are needed only for the first deploy, or to change one: afterwards, take them out of the file, and the key vault keeps its values. A deploy with an older value in the file would otherwise put it back. To change one later, you can also set it in the vault directly (`az keyvault secret set`).
 
 **2. Deploy the infrastructure**
 
