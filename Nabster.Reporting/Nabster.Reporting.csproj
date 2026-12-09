@@ -4,10 +4,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- NPOI 2.8 is under the Open Source Maintenance Fee agreement: the fee applies only to
+         revenue-generating use by those with US$10,000 or more a year in revenue, so not to Nabster.
+         Accepted 2026-12-08. -->
+    <AcceptNPOIOSMFLicense>true</AcceptNPOIOSMFLicense>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotNetCore.NPOI" />
+    <PackageReference Include="NPOI" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="OxyPlot.Core" />
     <PackageReference Include="Ynab.Api.Client" />
