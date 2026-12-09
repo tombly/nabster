@@ -176,6 +176,11 @@ resource logAnalyticsWorkspace 'Microsoft.OperationalInsights/workspaces@2021-06
       name: 'PerGB2018'
     }
     retentionInDays: 30
+    // At most 0.1 GB a day: a normal day is about 0.5 MB, and a key-less request is refused but
+    // still logged, so a flood of them would otherwise be billed by the gigabyte without limit.
+    workspaceCapping: {
+      dailyQuotaGb: json('0.1')
+    }
   }
 }
 
