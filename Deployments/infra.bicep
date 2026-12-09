@@ -20,11 +20,11 @@ param logicAppName string
 @secure()
 param ynabAccessToken string = ''
 
-@description('The SMTP2GO API key. As ynabAccessToken.')
+@description('The SMTP2GO API key. Set it for the first deploy or to change it; otherwise leave it out, and the vault keeps its value.')
 @secure()
 param smtp2GoApiKey string = ''
 
-@description('The SMTP2GO sender address. As ynabAccessToken.')
+@description('The SMTP2GO sender address. Set it for the first deploy or to change it; otherwise leave it out, and the vault keeps its value.')
 @secure()
 param smtp2GoEmailAddress string = ''
 
