@@ -26,15 +26,25 @@ public static class SpendToHtml
         html.AppendLine($"<html><head><meta charset=\"utf-8\"></head><body style=\"font-family: monospace;\">");
 
         CreateStyle(html);
-        CreateTitleRow(html, report);
-        foreach (var group in report.Groups.OrderBy(g => g.MemoPrefix))
+        for (var i = 0; i < report.Categories.Count; i++)
         {
-            CreateGroupTitleRow(html, group.MemoPrefix);
-            foreach (var transaction in group.Transactions)
-                CreateTransactionRow(html, transaction);
-            CreateGroupTotalRow(html, group.Total);
+            var category = report.Categories[i];
+            if (i > 0)
+                html.AppendLine("<div>&nbsp;</div><div>&nbsp;</div>");
+
+            _rowIndex = 0;
+            CreateTitleRow(html, report, category);
+            foreach (var group in category.Groups.OrderBy(g => g.MemoPrefix))
+            {
+                CreateGroupTitleRow(html, group.MemoPrefix);
+                foreach (var transaction in group.Transactions)
+                    CreateTransactionRow(html, transaction);
+                CreateGroupTotalRow(html, group.Total);
+            }
+            CreateReportTotalRow(html, "Category Total", category.Total);
         }
-        CreateReportTotalRow(html, report.Total);
+        if (report.Categories.Count > 1)
+            CreateReportTotalRow(html, "Report Total", report.Total);
 
         html.AppendLine($"</body></html>");
 
@@ -71,9 +81,9 @@ public static class SpendToHtml
             </style>");
     }
 
-    private static void CreateTitleRow(StringBuilder html, SpendReportModel report)
+    private static void CreateTitleRow(StringBuilder html, SpendReportModel report, SpendCategoryModel category)
     {
-        html.AppendLine($"<div><b>Spend Report - {report.BudgetName} - {report.CategoryName} - {report.MonthName}</b></div>");
+        html.AppendLine($"<div><b>Spend Report - {report.BudgetName} - {category.CategoryName} - {report.MonthName}</b></div>");
         html.AppendLine("<div>&nbsp;</div>");
     }
 
@@ -101,12 +111,12 @@ public static class SpendToHtml
         html.AppendLine("</div>");
     }
 
-    private static void CreateReportTotalRow(StringBuilder html, decimal total)
+    private static void CreateReportTotalRow(StringBuilder html, string label, decimal total)
     {
         html.AppendLine("<div>&nbsp;</div>");
         html.AppendLine("<div class='flex-row'>");
         html.AppendLine($"<div class='flex-column-wide no-underline'></div>");
-        html.AppendLine($"<div class='flex-column no-underline'><b>Report Total</b></div>");
+        html.AppendLine($"<div class='flex-column no-underline'><b>{label}</b></div>");
         html.AppendLine($"<div class='flex-column-right no-underline'><b>{FormatCurrency(total)}</b></div>");
         html.AppendLine("</div>");
     }

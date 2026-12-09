@@ -61,6 +61,7 @@ public static class Program
         builder.Services.AddTransient<PlanningCommand>();
         builder.Services.AddTransient<SpendCommand>();
         builder.Services.AddTransient<MemoCommand>();
+        builder.Services.AddTransient<RetargetCommand>();
 
         return builder.Build();
     }

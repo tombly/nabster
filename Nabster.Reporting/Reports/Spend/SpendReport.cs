@@ -8,19 +8,35 @@ using Ynab.Api.Client.Models;
 namespace Nabster.Reporting.Reports.Spend;
 
 /// <summary>
-/// Generates a monthly spend report for a specific category that groups and
-/// totals transactions based on prefixes in their memo text.
+/// Generates a monthly spend report for one or more categories that groups and
+/// totals each category's transactions based on prefixes in their memo text.
 /// </summary>
 public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
 {
-    public async Task<SpendReportModel> Build(string? budgetName, string categoryName, string month, bool isDemo)
+    /// <summary>
+    /// Builds the spend report for the given categories and month.
+    /// </summary>
+    /// <param name="budgetName">Optional budget name; defaults to the last-used budget</param>
+    /// <param name="categoryNames">The categories to include, in the order they appear in the report</param>
+    /// <param name="month">The year and month to report on, e.g. 2025-08</param>
+    /// <param name="isDemo">If true, the report is generated from mock data</param>
+    /// <returns>The report model with one entry per category</returns>
+    public async Task<SpendReportModel> Build(string? budgetName, string[] categoryNames, string month, bool isDemo)
     {
+        if (categoryNames.Length == 0)
+            throw new ArgumentException("At least one category name is required.", nameof(categoryNames));
+
         var ynabService = _ynabServices.Single(s => s.IsDemo == isDemo)!;
         
         var budgetDetail = await ynabService.Client.GetPlanDetailAsync(budgetName);
 
-        // Get all the transactions for the current month for the given category.
-        var categoryId = budgetDetail.Categories!.FirstOrDefault(c => c.Name.Equals(categoryName, StringComparison.InvariantCultureIgnoreCase))?.Id;
+        var categories = categoryNames
+            .Distinct(StringComparer.InvariantCultureIgnoreCase)
+            .Select(name => budgetDetail.Categories!.FirstOrDefault(c => c.Name.Equals(name, StringComparison.InvariantCultureIgnoreCase))
+                ?? throw new InvalidOperationException($"Category '{name}' was not found."))
+            .ToArray();
+
+        // Get all the transactions for the month.
         var startOfMonth = new DateOnly(DateTime.Parse(month).Year, DateTime.Parse(month).Month, 1);
         var transactions = (await ynabService.Client.GetTransactionsAsync(budgetDetail.Id.ToString(), startOfMonth)).Transactions;
 
@@ -54,20 +70,30 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
             }
         }
 
-        // Now filter and process allTransactions instead of transactions
-        allTransactions = allTransactions
-            .Where(t => t.CategoryId == categoryId)
+        var monthTransactions = allTransactions
             .Where(t => t.Date.Month == DateTime.Parse(month).Month)
             .Select(t => t with { Memo = t.Memo ?? string.Empty, PayeeName = t.PayeeName ?? string.Empty })
-            .ToList();
+            .ToArray();
 
-        // Group the transactions by their memo text prefix.
         var model = new SpendReportModel
         {
             BudgetName = budgetDetail.Name,
-            CategoryName = categoryName,
             MonthName = DateTime.Parse(month).ToString("MMMM yyyy"),
-            Groups = allTransactions.GroupBy(t => ExtractMemoPrefix(t.Memo!)).Select(g => new SpendGroupModel
+            Categories = categories.Select(c => BuildCategory(c.Name, monthTransactions.Where(t => t.CategoryId == c.Id))).ToList()
+        };
+
+        return model;
+    }
+
+    /// <summary>
+    /// Groups a category's transactions by their memo text prefix.
+    /// </summary>
+    private static SpendCategoryModel BuildCategory(string categoryName, IEnumerable<TransactionDetail> transactions)
+    {
+        return new SpendCategoryModel
+        {
+            CategoryName = categoryName,
+            Groups = transactions.GroupBy(t => ExtractMemoPrefix(t.Memo!)).Select(g => new SpendGroupModel
             {
                 MemoPrefix = g.Key,
                 Transactions = g.Select(t => new SpendTransactionModel
@@ -75,11 +101,9 @@ public partial class SpendReport(IEnumerable<IYnabService> _ynabServices)
                     Description = BuildDescription(g.Key, t),
                     Date = new DateTimeOffset(t.Date.ToDateTime(TimeOnly.MinValue)),
                     Amount = t.Amount.FromMilliunits()
-                }).ToList().OrderBy(t => t.Description).ToList()
+                }).OrderBy(t => t.Description).ToList()
             }).ToList()
         };
-
-        return model;
     }
 
     /// <summary>

@@ -47,7 +47,7 @@ It generates the report and saves it as either an Excel spreadsheet or self-cont
 
 ### Spend Report
 
-This report lists all transactions for a specific category and month. The transactions are grouped by the memo field. This is particularly useful if you have one category for your discretionary spending, but still want to be able to sub-categorize your spending.
+This report lists all transactions for one or more categories in a given month. Each category's transactions are grouped by the memo field. In Excel each category gets its own sheet; in HTML the categories are listed one after another, followed by a report total. This is particularly useful if you have one category for your discretionary spending, but still want to be able to sub-categorize your spending.
 
 ![Spend Report Sample](Images/report-sample-spend.jpg)
 

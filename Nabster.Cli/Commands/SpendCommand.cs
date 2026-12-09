@@ -7,11 +7,11 @@ namespace Nabster.Cli.Commands;
 internal sealed class SpendCommand : Command
 {
     public SpendCommand(IAnsiConsole ansiConsole, SpendReport spendReport)
-        : base("spend", "Generate a spend report for a budget category.")
+        : base("spend", "Generate a spend report for one or more budget categories.")
     {
         Options.Add(new Option<string>("--budget-name") { Description = "The name of the budget to generate the report for." });
         Options.Add(new Option<string>("--output-format") { Description = "The output file type, xlsx or html (default)." });
-        Options.Add(new Option<string>("--category-name") { Description = "The name of the category to generate the report for.", Required = true });
+        Options.Add(new Option<string[]>("--category-names", "--category-name") { Description = "The names of the categories to generate the report for.", Required = true, AllowMultipleArgumentsPerToken = true });
         Options.Add(new Option<string>("--month") { Description = "The year and month to generate the report for, e.g.: 2025-08", Required = true });
         Options.Add(new Option<bool>("--demo") { Description = "Generate a demo report." });
 
@@ -21,11 +21,11 @@ internal sealed class SpendCommand : Command
                 {
                     var budgetName = parseResult.GetValue<string>("--budget-name");
                     var outputFormat = parseResult.GetValue<string>("--output-format") ?? "html";
-                    var categoryName = parseResult.GetValue<string>("--category-name");
+                    var categoryNames = parseResult.GetValue<string[]>("--category-names")!;
                     var yearMonth = parseResult.GetValue<string>("--month");
                     var isDemo = parseResult.GetValue<bool>("--demo");
 
-                    var report = await spendReport.Build(budgetName, categoryName!, yearMonth!, isDemo);
+                    var report = await spendReport.Build(budgetName, categoryNames, yearMonth!, isDemo);
 
                     byte[] fileBytes;
                     string fileExtension;
@@ -40,7 +40,7 @@ internal sealed class SpendCommand : Command
                             fileExtension = "html";
                             break;
                     }
-                    var fileName = $"Spend - {categoryName} - {yearMonth}.{fileExtension}";
+                    var fileName = $"Spend - {string.Join(", ", report.Categories.Select(c => c.CategoryName))} - {yearMonth}.{fileExtension}";
                     var filePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), fileName);
                     using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write);
                     await stream.WriteAsync(fileBytes);

@@ -23,6 +23,7 @@ public static class DependencyModule
         services.AddTransient<PlanningReport>();
         services.AddTransient<SpendReport>();
         services.AddTransient<MemoService>();
+        services.AddTransient<RetargetService>();
 
         return services;
     }
